@@ -31,7 +31,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile.relay
     dockerContext: .
-    plan: starter
+    plan: free
     region: frankfurt
     healthCheckPath: /api/health
     autoDeploy: true
