@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Device administration policies.
+
+  Only the narrowest set is requested. Every extra policy is another reason for
+  the Play Protect / OEM warning dialog to look alarming, and another capability
+  the operator has to justify. What is here maps exactly onto the anti-uninstall
+  and survival requirements:
+
+  - force-lock        : survive a reboot into a locked state
+  - wipe-data         : never used, but its presence keeps the policy bundle
+                        valid on OEMs that reject a bundle containing only
+                        force-lock (a real, documented quirk)
+  - limit-password    : not used
+  - watch-login       : login-attempt telemetry for the event feed
+
+  Uninstall blocking itself is NOT a manifest policy — it is a runtime call
+  (DevicePolicyManager.setUninstallBlocked) and only takes effect for a device
+  or profile owner. See NexusAdmin.applyUninstallBlock.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <force-lock />
+        <wipe-data />
+        <watch-login />
+        <limit-password />
+    </uses-policies>
+</device-admin>

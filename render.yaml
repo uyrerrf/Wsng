@@ -1,0 +1,70 @@
+# Render blueprint — one-click deployment of the hosted halves.
+#
+# What is deployed and why:
+#
+#   nexus-relay   The device's outbound control/media channel. A phone behind a
+#                 carrier-grade NAT cannot accept an inbound connection, and UDP
+#                 hole punching fails on a symmetric NAT; the relay is the path
+#                 that always works. The payload already speaks it (net/Link).
+#
+#   nexus-viewer  The operator console. It can run in two modes:
+#                   -relay <wss url>   attach through the relay above (works
+#                                      everywhere, one extra hop)
+#                   -endpoint <ip:port> direct UDP P2P (lowest latency, only
+#                                      when the two peers can punch)
+#                 On a PaaS, use relay mode: outbound UDP is usually blocked.
+#
+# Both are Docker services because that is the only runtime that gives us a
+# reproducible Go build without a toolchain cache in the platform.
+#
+# After the first deploy:
+#   1. copy nexus-relay's NEXUS_OPERATOR_PASSWORD into the viewer's
+#      NEXUS_RELAY_PASSWORD (or use the fromService link below, which does it
+#      automatically);
+#   2. set the viewer's NEXUS_RELAY to wss://<relay-host>/ws/viewer;
+#   3. put the relay's device token into the payload (`/set token …`) and the
+#      relay host into `Config` — the device dials out, so no port is opened.
+
+services:
+  - type: web
+    name: nexus-relay
+    runtime: docker
+    dockerfilePath: ./Dockerfile.relay
+    dockerContext: .
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NEXUS_DEVICE_TOKEN
+        generateValue: true
+      - key: NEXUS_OPERATOR_PASSWORD
+        generateValue: true
+      - key: NEXUS_MAX_DEVICES
+        value: "64"
+
+  - type: web
+    name: nexus-viewer
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Browser/console secret. Generated, so the console is never public.
+      - key: VIEWER_TOKEN
+        generateValue: true
+      # Relay attach point. Set after the relay's first deploy.
+      - key: NEXUS_RELAY
+        sync: false
+      # Optional: pin the console to one device id.
+      - key: NEXUS_DEVICE_ID
+        sync: false
+      # Same secret as the relay's operator password.
+      - key: NEXUS_RELAY_PASSWORD
+        fromService:
+          type: web
+          name: nexus-relay
+          envVarKey: NEXUS_OPERATOR_PASSWORD

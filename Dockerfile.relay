@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+#
+# Relay image: the WebSocket fallback for devices behind a symmetric NAT, and
+# the transport that makes a hosted viewer useful at all.
+#
+#     docker build -f Dockerfile.relay -t nexus-relay .
+
+FROM golang:1.22-alpine AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+COPY relay/go.mod ./
+RUN go mod download
+COPY relay/ ./
+RUN go build -ldflags="-s -w" -o /out/nexus-relay .
+
+FROM alpine:3.20
+RUN adduser -D -H -u 10001 nexus
+COPY --from=build /out/nexus-relay /usr/local/bin/nexus-relay
+COPY relay/web /app/web
+COPY deploy/relay-entrypoint.sh /usr/local/bin/relay-entrypoint.sh
+RUN chmod +x /usr/local/bin/relay-entrypoint.sh && mkdir -p /data && chown nexus /data
+USER nexus
+ENV PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/relay-entrypoint.sh"]

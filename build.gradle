@@ -1,0 +1,17 @@
+// Root build. The payload is the only Android module; the viewer and relay are
+// plain Go modules with their own toolchains (see .github/workflows).
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}
+
+// A single place for the artefacts' identity, read by CI and by the shell
+// build so both paths stamp the same numbers.
+ext {
+    appId = 'com.zaka.nexus'
+    appVersionName = '3.0.0'
+    appVersionCode = 3
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

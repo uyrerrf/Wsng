@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Console</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- login -->
+<div id="login" class="login">
+  <form id="loginForm" class="login-card">
+    <h1>NEXUS</h1>
+    <p class="muted">Operator console</p>
+    <input id="password" type="password" placeholder="Operator password" autocomplete="current-password" required>
+    <button type="submit">Connect</button>
+    <p id="loginError" class="error"></p>
+  </form>
+</div>
+
+<!-- app -->
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <span class="logo">NEXUS</span>
+      <span id="deviceCount" class="badge">0</span>
+    </div>
+    <input id="deviceSearch" class="search" type="search" placeholder="Search model, id, ip…">
+    <div id="deviceList" class="device-list"></div>
+    <div class="sidebar-foot">
+      <span id="linkState" class="dot"></span>
+      <span id="linkText" class="muted small">disconnected</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="device-title">
+        <h2 id="deviceName">No device selected</h2>
+        <span id="deviceSub" class="muted small"></span>
+      </div>
+      <nav class="tabs">
+        <button data-tab="screen" class="tab active">Screen</button>
+        <button data-tab="files" class="tab">Files</button>
+        <button data-tab="apps" class="tab">Apps</button>
+        <button data-tab="shell" class="tab">Shell</button>
+        <button data-tab="keylog" class="tab">Keylog</button>
+        <button data-tab="perms" class="tab">Permissions</button>
+        <button data-tab="system" class="tab">System</button>
+        <button data-tab="log" class="tab">Log</button>
+      </nav>
+    </header>
+
+    <!-- screen -->
+    <section id="tab-screen" class="panel active">
+      <div class="screen-wrap">
+        <div class="screen-stage" id="screenStage">
+          <img id="screenFrame" alt="device screen" draggable="false">
+          <div id="screenIdle" class="screen-idle">No stream</div>
+        </div>
+        <div class="screen-side">
+          <div class="row">
+            <button id="btnStream">Start stream</button>
+            <button id="btnShot" class="ghost">Screenshot</button>
+          </div>
+          <div class="row">
+            <button data-nav="back" class="ghost">◀ Back</button>
+            <button data-nav="home" class="ghost">Home</button>
+            <button data-nav="recents" class="ghost">Recents</button>
+          </div>
+          <div class="row">
+            <button data-power="lock" class="ghost">Lock</button>
+            <button data-power="wake" class="ghost">Wake</button>
+            <button data-vol="down" class="ghost">Vol −</button>
+            <button data-vol="up" class="ghost">Vol +</button>
+          </div>
+          <div class="field">
+            <label>Quality <output id="qOut">62</output></label>
+            <input id="quality" type="range" min="20" max="95" value="62">
+          </div>
+          <div class="field">
+            <label>FPS <output id="fpsOut">12</output></label>
+            <input id="fps" type="range" min="1" max="30" value="12">
+          </div>
+          <div class="metrics" id="metrics">
+            <div><span>FPS</span><b id="mFps">–</b></div>
+            <div><span>RTT</span><b id="mRtt">–</b></div>
+            <div><span>Latency</span><b id="mLat">–</b></div>
+            <div><span>Battery</span><b id="mBatt">–</b></div>
+            <div><span>Network</span><b id="mNet">–</b></div>
+            <div><span>Locked</span><b id="mLock">–</b></div>
+          </div>
+          <div class="field">
+            <label>Type text</label>
+            <div class="row">
+              <input id="textInput" class="grow" type="text" placeholder="Send text to focused field">
+              <button id="btnSendText">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- files -->
+    <section id="tab-files" class="panel">
+      <div class="toolbar">
+        <input id="fsPath" class="grow" type="text" value="/sdcard">
+        <button id="fsGo">Open</button>
+        <button id="fsUp" class="ghost">Up</button>
+        <label class="check"><input id="fsHidden" type="checkbox"> hidden</label>
+        <button id="fsArchive" class="ghost">7z archive</button>
+        <button id="fsUploadBtn" class="ghost">Upload</button>
+        <input id="fsUpload" type="file" class="hidden">
+      </div>
+      <div class="split">
+        <div id="fsList" class="fs-list scroll"></div>
+        <div id="fsPreview" class="fs-preview">
+          <p class="muted small">Select a file to preview</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- apps -->
+    <section id="tab-apps" class="panel">
+      <div class="toolbar">
+        <input id="appSearch" class="grow" type="search" placeholder="Search name or package">
+        <label class="check"><input id="appSystem" type="checkbox" checked> system</label>
+        <button id="appReload" class="ghost">Reload</button>
+      </div>
+      <div id="appList" class="app-list scroll"></div>
+    </section>
+
+    <!-- shell -->
+    <section id="tab-shell" class="panel">
+      <div class="toolbar">
+        <input id="shellCmd" class="grow mono" type="text" placeholder="Shell command…">
+        <button id="shellRun">Run</button>
+        <button id="shellClear" class="ghost">Clear</button>
+      </div>
+      <pre id="shellOut" class="terminal scroll"></pre>
+    </section>
+
+    <!-- keylog -->
+    <section id="tab-keylog" class="panel">
+      <div class="toolbar">
+        <input id="keyQuery" class="grow" type="search" placeholder="Filter text, package…">
+        <button id="keyReload" class="ghost">Refresh</button>
+        <button id="keyClear" class="ghost">Clear</button>
+      </div>
+      <div id="keyList" class="key-list scroll"></div>
+    </section>
+
+    <!-- permissions -->
+    <section id="tab-perms" class="panel">
+      <div class="grid">
+        <div class="card">
+          <h3>Status</h3>
+          <div id="permStatus" class="kv"></div>
+          <div class="row">
+            <button id="permReassert" class="ghost">Re-assert</button>
+            <button id="permPrompt" class="ghost">Grant on device…</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Open settings page</h3>
+          <div class="row wrap">
+            <button data-perm="accessibility" class="ghost">Accessibility</button>
+            <button data-perm="files" class="ghost">All files</button>
+            <button data-perm="battery" class="ghost">Battery</button>
+            <button data-perm="samsung" class="ghost">Samsung sleep list</button>
+            <button data-perm="developer" class="ghost">Developer options</button>
+            <button data-perm="app" class="ghost">App info</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Auto-grant</h3>
+          <p class="muted small">Arms a 45s window that accepts the system dialog, then exits back → back → home.</p>
+          <div class="row">
+            <button id="permArm" class="ghost">Grant all files</button>
+            <button id="permExit" class="ghost">Exit to home</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Radar</h3>
+          <div class="row">
+            <button id="radarShow" class="ghost">Show overlay</button>
+            <button id="radarHide" class="ghost">Hide</button>
+            <button id="radarDump" class="ghost">Dump layout</button>
+          </div>
+          <div class="field">
+            <label>Opacity <output id="radarAlphaOut">0.85</output></label>
+            <input id="radarAlpha" type="range" min="5" max="100" value="85">
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Layout</h3>
+        <pre id="layoutOut" class="terminal scroll short"></pre>
+      </div>
+    </section>
+
+    <!-- system -->
+    <section id="tab-system" class="panel">
+      <div class="grid">
+        <div class="card">
+          <h3>Device</h3>
+          <div id="sysInfo" class="kv"></div>
+        </div>
+        <div class="card">
+          <h3>Toggles</h3>
+          <div id="sysToggles" class="toggle-grid"></div>
+        </div>
+        <div class="card">
+          <h3>Power</h3>
+          <div class="row wrap">
+            <button data-syspower="lock" class="ghost">Lock</button>
+            <button data-syspower="wake" class="ghost">Wake</button>
+            <button data-syspower="power_dialog" class="ghost">Power dialog</button>
+            <button data-syspower="reboot" class="ghost danger">Reboot</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Maintenance</h3>
+          <div class="row wrap">
+            <button id="avScan" class="ghost">Scan security apps</button>
+            <button id="avDisable" class="ghost danger">Disable them</button>
+            <button id="selfDestruct" class="ghost danger">Uninstall payload</button>
+          </div>
+          <pre id="sysOut" class="terminal short"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- log -->
+    <section id="tab-log" class="panel">
+      <pre id="logOut" class="terminal scroll"></pre>
+    </section>
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

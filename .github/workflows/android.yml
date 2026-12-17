@@ -1,0 +1,145 @@
+name: android
+
+# Builds the payload APK and proves it is installable before it is uploaded.
+#
+# Notes that make this workflow actually work rather than look like it does:
+#   * The committed Gradle wrapper is used, not a globally installed gradle, so
+#     the CI toolchain is the one a developer has.
+#   * AGP needs the platform + build-tools that match compileSdk; setup-android
+#     installs them explicitly instead of hoping the runner image has them.
+#   * Signing material is optional. With no NEXUS_KEYSTORE_B64 secret the job
+#     generates an ephemeral key, so a fork builds a real, installable APK
+#     instead of failing — with a warning in the log that the output is not a
+#     release key.
+#   * `apksigner verify` and `aapt2 dump badging` are gates. An unsigned or
+#     mis-versioned APK fails the job here, not on the operator's phone.
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'payload/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'payload/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+  workflow_dispatch:
+  release:
+    types: [ published ]
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: assembleRelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Signing material
+        env:
+          KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p keystore
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > keystore/release.jks
+            cat > keystore.properties <<PROPS
+          storeFile=keystore/release.jks
+          storePassword=${KEYSTORE_PASS}
+          keyAlias=${KEY_ALIAS:-nexus}
+          keyPassword=${KEY_PASS:-$KEYSTORE_PASS}
+          PROPS
+            echo "using repository keystore secret"
+          else
+            keytool -genkeypair -v -keystore keystore/ci.jks -storepass cipassword \
+              -keypass cipassword -alias nexus -keyalg RSA -keysize 2048 \
+              -validity 3650 -dname "CN=Nexus CI, O=CI, C=US" >/dev/null 2>&1
+            cat > keystore.properties <<PROPS
+          storeFile=keystore/ci.jks
+          storePassword=cipassword
+          keyAlias=nexus
+          keyPassword=cipassword
+          PROPS
+            echo "::warning::No NEXUS_KEYSTORE_B64 secret — signed with an ephemeral key. Not for distribution."
+          fi
+
+      - name: Build
+        env:
+          nexusTgToken: ${{ secrets.NEXUS_TG_TOKEN }}
+          nexusTgOwner: ${{ secrets.NEXUS_TG_OWNER }}
+          nexusPairCode: ${{ secrets.NEXUS_PAIR_CODE }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :payload:assembleRelease --no-daemon --stacktrace \
+            -PappVersionCode=${{ github.run_number }} \
+            -PappVersionName=3.0.${{ github.run_number }}
+
+      - name: Verify signature and manifest
+        run: |
+          set -euo pipefail
+          APK=$(find payload/build/outputs/apk/release -name '*.apk' | head -1)
+          test -n "$APK" || { echo "no APK produced"; exit 1; }
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/aapt2" dump badging "$APK" | head -5
+          SIZE=$(stat -c%s "$APK")
+          echo "APK: $APK ($SIZE bytes)"
+          # The payload is deliberately tiny; a jump means something heavy got
+          # linked in and the install-time footprint changed.
+          if [ "$SIZE" -gt 900000 ]; then echo "APK grew past the 900KB budget"; exit 1; fi
+          mkdir -p dist
+          cp "$APK" dist/nexus-payload.apk
+          ( cd dist && sha256sum nexus-payload.apk > SHA256SUMS )
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-payload-apk
+          path: |
+            dist/nexus-payload.apk
+            dist/SHA256SUMS
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/nexus-payload.apk
+            dist/SHA256SUMS

@@ -1,0 +1,37 @@
+# Gradle / Android
+.gradle/
+local.properties
+payload/build/
+build/reports/
+*.iml
+captures/
+.cxx/
+
+# The no-Gradle pipeline's scratch directory
+build/classes/
+build/dex/
+build/gen/
+build/compiled/
+build/sources.txt
+build/*.apk
+!build/nexus.apk
+
+# Signing material: never in a repository
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# Relay runtime state
+certs/
+relay/config.json
+*.log
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# stray build output from `go build ./...` inside a module dir
+/viewer/viewer
+/relay/relay

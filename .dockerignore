@@ -1,0 +1,11 @@
+**/node_modules
+**/build
+**/.gradle
+payload/
+build/
+.git/
+*.apk
+*.jks
+*.keystore
+keystore.properties
+.local/

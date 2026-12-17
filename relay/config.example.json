@@ -1,0 +1,10 @@
+{
+  "listen": ":8443",
+  "tls_cert": "certs/relay.crt",
+  "tls_key": "certs/relay.key",
+  "device_token": "CHANGE_ME_DEVICE_TOKEN",
+  "operator_password": "CHANGE_ME_OPERATOR",
+  "max_devices": 128,
+  "web_root": "relay/web",
+  "read_timeout_sec": 0
+}

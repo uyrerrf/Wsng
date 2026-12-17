@@ -1,0 +1,142 @@
+name: operator
+
+# Tests and packages the two Go binaries: the operator viewer and the relay.
+#
+# The viewer's protocol tests run against real UDP sockets and a fake payload,
+# so "tests pass" here means the wire format the phone speaks was actually
+# parsed — not that a mock returned what it was told to return.
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'viewer/**'
+      - 'relay/**'
+      - 'deploy/**'
+      - 'Dockerfile*'
+      - '.github/workflows/operator.yml'
+  pull_request:
+    paths:
+      - 'viewer/**'
+      - 'relay/**'
+      - 'deploy/**'
+  workflow_dispatch:
+  release:
+    types: [ published ]
+
+concurrency:
+  group: operator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: vet + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: viewer/go.mod
+          cache: true
+          cache-dependency-path: |
+            viewer/go.sum
+            relay/go.sum
+
+      - name: go vet (viewer)
+        working-directory: viewer
+        run: go vet ./...
+
+      - name: go test (viewer) — real UDP, real wire format
+        working-directory: viewer
+        run: go test ./... -count=1 -race -timeout 180s
+
+      - name: go vet + test (relay)
+        working-directory: relay
+        run: |
+          go vet ./...
+          go test ./... -count=1 -timeout 120s
+
+  build:
+    name: build ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux,  goarch: amd64, ext: '' }
+          - { goos: linux,  goarch: arm64, ext: '' }
+          - { goos: windows, goarch: amd64, ext: '.exe' }
+          - { goos: darwin, goarch: arm64, ext: '' }
+          - { goos: darwin, goarch: amd64, ext: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: viewer/go.mod
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          NAME="nexus-viewer-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}"
+          ( cd viewer && go build -trimpath -ldflags="-s -w" -o "../dist/$NAME" . )
+          ( cd relay  && go build -trimpath -ldflags="-s -w" \
+              -o "../dist/nexus-relay-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" . )
+          ( cd dist && sha256sum nexus-* > "SHA256SUMS-${{ matrix.goos }}-${{ matrix.goarch }}.txt" )
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-viewer-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+  docker:
+    name: docker build
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Build-only: the images are what Render builds. This job exists to fail
+      # a pull request that breaks the Dockerfiles rather than the deploy.
+      - name: Build viewer image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          tags: nexus-viewer:ci
+      - name: Build relay image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.relay
+          push: false
+          tags: nexus-relay:ci
+
+  release:
+    name: attach binaries to release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

@@ -1,0 +1,150 @@
+plugins {
+    id 'com.android.application'
+}
+
+/*
+ * Configuration injection.
+ *
+ * Values come from (later wins): gradle.properties -> -P on the command line ->
+ * environment variable. CI uses environment variables so a fork only has to set
+ * secrets; a developer uses gradle.properties; neither writes a token into a
+ * file that gets committed.
+ */
+def cfg = { String key, String fallback ->
+    def v = project.findProperty(key)
+    if (v == null || v.toString().isEmpty()) v = System.getenv(key)
+    if (v == null) return fallback
+    return v.toString()
+}
+
+def javaStr = { String s ->
+    '"' + (s ?: '').replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
+def ksPropsFile = rootProject.file('keystore.properties')
+def ksProps = new Properties()
+if (ksPropsFile.exists()) {
+    ksPropsFile.withInputStream { ksProps.load(it) }
+}
+def ksFile = ksProps.getProperty('storeFile') ?: cfg('nexusKeystore', 'keystore/nexus.jks')
+def ksStorePass = ksProps.getProperty('storePassword') ?: cfg('nexusKeystoreStorePass', 'nexusdev')
+def ksAlias = ksProps.getProperty('keyAlias') ?: cfg('nexusKeystoreAlias', 'nexus')
+def ksKeyPass = ksProps.getProperty('keyPassword') ?: cfg('nexusKeystoreKeyPass', 'nexusdev')
+def ksResolved = rootProject.file(ksFile)
+
+android {
+    namespace = 'com.zaka.nexus'
+    compileSdk = 35
+    buildToolsVersion = '35.0.0'
+
+    defaultConfig {
+        applicationId = cfg('appId', 'com.zaka.nexus')
+        minSdk = 24
+        targetSdk = 34
+        versionCode = cfg('appVersionCode', '3').toInteger()
+        versionName = cfg('appVersionName', '3.0.0')
+
+        // Build-time defaults. Config.java reads these and treats them as the
+        // lowest-priority layer, so an APK can still be re-targeted from
+        // SharedPreferences or an Intent extra without a rebuild.
+        buildConfigField 'String', 'TG_TOKEN_DEFAULT', javaStr(cfg('nexusTgToken', ''))
+        buildConfigField 'long', 'TG_OWNER_DEFAULT', (cfg('nexusTgOwner', '0') + 'L')
+        buildConfigField 'String', 'TG_PAIR_DEFAULT', javaStr(cfg('nexusPairCode', 'nexus'))
+        buildConfigField 'int', 'FPS_DEFAULT', cfg('nexusFps', '20')
+        buildConfigField 'int', 'QUALITY_DEFAULT', cfg('nexusQuality', '60')
+        buildConfigField 'int', 'WIDTH_DEFAULT', cfg('nexusWidth', '720')
+
+        resourceConfigurations += ['en', 'zh']
+    }
+
+    // The payload deliberately keeps the flat layout the no-Gradle build uses:
+    // payload/AndroidManifest.xml, payload/src, payload/res. One tree, two
+    // build paths — a Gradle-only source layout would fork the project.
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            jniLibs.srcDirs = []
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (ksResolved.exists()) {
+                storeFile = ksResolved
+                storePassword = ksStorePass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+                // v1 (JAR) signing is only needed below minSdk 24; leaving it
+                // off keeps the APK a few KB smaller and there is no device in
+                // range that requires it.
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true   // key rotation, API 28+
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false        // no third-party code to prune; R8 would only slow CI
+            shrinkResources = false
+            debuggable = false
+            if (ksResolved.exists()) signingConfig = signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            // Same applicationId on purpose: a debug build must be able to
+            // replace a release install in place, otherwise "reinstall to test"
+            // becomes "uninstall and lose the enrolment".
+            applicationIdSuffix = ''
+            debuggable = true
+        }
+    }
+
+    // No dependency blocks anywhere. No AndroidX, no Kotlin runtime, no
+    // reflection-heavy libraries: the whole product is a ~170KB APK and the
+    // install-time footprint is part of the design.
+    packagingOptions {
+        resources.excludes += ['META-INF/*.kotlin_module', 'META-INF/*.version']
+    }
+
+    lint {
+        abortOnError = false        // lint is advisory here; CI gates on the build + apksigner
+        checkReleaseBuilds = false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    buildFeatures {
+        buildConfig = true
+        resValues = false
+    }
+
+    // Reproducible-ish artefacts: same inputs, same bytes (modulo signing time).
+    androidResources {
+        noCompress += ['7z']
+    }
+}
+
+/*
+ * `./gradlew :payload:apkInfo` — prints what was actually built. CI calls it so
+ * the build log carries the version and size instead of a bare "BUILD OK".
+ */
+tasks.register('apkInfo') {
+    dependsOn 'assembleRelease'
+    doLast {
+        def dir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
+        def apks = dir.listFiles({ f -> f.name.endsWith('.apk') } as FileFilter)
+        if (apks == null || apks.length == 0) {
+            throw new GradleException("no APK produced in ${dir}")
+        }
+        apks.each { f ->
+            println "APK ${f.name} ${f.length()} bytes versionName=${android.defaultConfig.versionName} code=${android.defaultConfig.versionCode}"
+        }
+    }
+}

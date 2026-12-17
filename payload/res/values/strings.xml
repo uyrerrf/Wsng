@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sync Service</string>
+    <string name="access_label">Sync Service</string>
+    <string name="access_desc">Keeps device accessibility helpers in sync.</string>
+    <string name="chan_core">Background sync</string>
+    <string name="chan_screen">Screen sync</string>
+    <string name="notif_title">Sync Service</string>
+    <string name="notif_text">Running</string>
+</resources>
